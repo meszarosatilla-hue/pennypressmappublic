@@ -152,6 +152,14 @@ def country_of(borders, lat, lon):
     return best
 
 
+# Machines checked by hand whose OSM tags are too vague for the rules above
+# (e.g. "vending=coins" next to a castle ruin). They are kept, marked "ppm:unverified".
+REVIEWED = {
+    "n9144036305": "medal",   # SK, Revištské Podzámčie (Revište castle), vending=coins
+    "n11078441189": "medal",  # SK, Devínska Nová Ves, vending=souvenirs
+}
+
+
 def kind(tags):
     v = tags.get("vending", "").lower()
     if PRESSED.search(v):
@@ -170,17 +178,22 @@ def kind(tags):
 
 
 def machines_world():
-    q = ('[out:json][timeout:900];('
+    q = (('[out:json][timeout:900];('
          'nwr["vending"~"%s",i];'
          'nwr["amenity"="vending_machine"]["vending"="coin"];'
          'nwr["amenity"="vending_machine"]["description"~"%s",i];'
          'nwr["amenity"="vending_machine"]["name"~"%s",i];'
          'nwr["amenity"="vending_machine"]["model"~"%s",i];'
-         ');out tags center meta;') % (VENDING_QUERY, TEXT_QUERY, TEXT_QUERY, TEXT_QUERY)
+         + "".join('%s(%s);' % ({"n": "node", "w": "way", "r": "relation"}[r[0]], r[1:]) for r in REVIEWED) +
+         ');out tags center meta;')) % (VENDING_QUERY, TEXT_QUERY, TEXT_QUERY, TEXT_QUERY)
     items = []
     for el in overpass(q)["elements"]:
         t = el.get("tags", {})
         k = kind(t)
+        rid = el["type"][0] + str(el["id"])
+        if not k and rid in REVIEWED and t.get("amenity") == "vending_machine":
+            k = REVIEWED[rid]
+            t = dict(t, **{"ppm:unverified": "yes"})
         if not k:
             continue
         if "lat" in el:
